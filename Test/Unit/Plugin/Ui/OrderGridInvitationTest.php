@@ -16,20 +16,35 @@ class OrderGridInvitationTest extends TestCase
     /** @var array */
     private $map = [];
 
+    /** @var array|null */
+    private $join;
+
+    /** @var array|null */
+    private $derivedColumns;
+
     /**
      * @return void
      */
-    public function testSharedColumnsAreQualifiedWithMainTable()
+    public function testInvitationColumnsAreNotExposedUnderGridColumnNames()
     {
         $this->runPlugin();
 
-        $this->assertSame('main_table.created_at', $this->map['created_at']);
-        $this->assertSame('main_table.updated_at', $this->map['updated_at']);
-        $this->assertSame('main_table.store_id', $this->map['store_id']);
-        $this->assertSame('main_table.status', $this->map['status']);
-        $this->assertSame('lipscore_reminder.updated_at', $this->map[OrderGridInvitation::FIELD_DATE]);
-        $this->assertArrayNotHasKey('order_id', $this->map);
-        $this->assertArrayNotHasKey('increment_id', $this->map);
+        $this->assertSame(
+            [
+                OrderGridInvitation::JOIN_ORDER_ID => 'order_id',
+                OrderGridInvitation::FIELD_STATUS => 'status',
+                OrderGridInvitation::FIELD_DATE => 'updated_at',
+            ],
+            $this->derivedColumns
+        );
+        $this->assertArrayHasKey(OrderGridInvitation::TABLE_ALIAS, $this->join['name']);
+        $this->assertInstanceOf(Select::class, $this->join['name'][OrderGridInvitation::TABLE_ALIAS]);
+        $this->assertSame('lipscore_reminder.lipscore_order_id = main_table.entity_id', $this->join['cond']);
+        $this->assertSame('lipscore_reminder.lipscore_invitation_date', $this->map[OrderGridInvitation::FIELD_DATE]);
+        $this->assertSame(
+            'IFNULL(lipscore_reminder.lipscore_invitation_status, 0)',
+            $this->map[OrderGridInvitation::FIELD_STATUS]
+        );
     }
 
     /**
@@ -40,6 +55,7 @@ class OrderGridInvitationTest extends TestCase
         $this->runPlugin('sales_invoice_grid_data_source');
 
         $this->assertSame([], $this->map);
+        $this->assertNull($this->join);
     }
 
     /**
@@ -48,23 +64,23 @@ class OrderGridInvitationTest extends TestCase
      */
     private function runPlugin($requestName = OrderGridInvitation::REQUEST_NAME)
     {
-        $columns = [
-            'sales_order_grid' => ['entity_id', 'status', 'store_id', 'increment_id', 'created_at', 'updated_at'],
-            'lipscore_invitation' => [
-                'order_id', 'store_id', 'status', 'source', 'attempts',
-                'cron_attempts', 'message', 'created_at', 'updated_at',
-            ],
-        ];
+        $derived = $this->createStub(Select::class);
+        $derived->method('from')->willReturnCallback(function ($table, $columns) use ($derived) {
+            $this->assertSame('lipscore_invitation', $table);
+            $this->derivedColumns = $columns;
+            return $derived;
+        });
 
         $connection = $this->createStub(AdapterInterface::class);
         $connection->method('isTableExists')->willReturn(true);
-        $connection->method('describeTable')->willReturnCallback(function ($table) use ($columns) {
-            return array_fill_keys($columns[$table], []);
-        });
+        $connection->method('select')->willReturn($derived);
 
         $select = $this->createStub(Select::class);
         $select->method('getPart')->willReturn(['main_table' => ['tableName' => 'sales_order_grid']]);
-        $select->method('joinLeft')->willReturnSelf();
+        $select->method('joinLeft')->willReturnCallback(function ($name, $cond, $cols) use ($select) {
+            $this->join = ['name' => $name, 'cond' => $cond, 'cols' => $cols];
+            return $select;
+        });
 
         $collection = $this->createStub(AbstractDb::class);
         $collection->method('getConnection')->willReturn($connection);

@@ -3,4 +3,7 @@
     <type name="Magento\Framework\View\Element\UiComponent\DataProvider\CollectionFactory">
         <plugin name="Lipscore_RatingsReviews_Plugin_OrderGridInvitation" type="Lipscore\RatingsReviews\Plugin\Ui\OrderGridInvitation" sortOrder="10"/>
     </type>
+    <type name="Magento\Framework\View\Element\UiComponent\DataProvider\RegularFilter">
+        <plugin name="Lipscore_RatingsReviews_Plugin_OrderGridInvitationFilter" type="Lipscore\RatingsReviews\Plugin\Ui\OrderGridInvitationFilter" sortOrder="10"/>
+    </type>
 </config>

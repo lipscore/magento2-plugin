@@ -19,6 +19,11 @@ class OrderGridInvitation
 
     public const FIELD_STATUS = 'lipscore_invitation_status';
     public const FIELD_DATE = 'lipscore_invitation_date';
+    public const JOIN_ORDER_ID = 'lipscore_order_id';
+
+    /** Invitation status, NONE for orders without a log row. */
+    public const STATUS_EXPRESSION =
+        'IFNULL(' . self::TABLE_ALIAS . '.' . self::FIELD_STATUS . ', ' . Status::NONE . ')';
 
     /** @var InvitationResource */
     protected $invitationResource;
@@ -62,50 +67,29 @@ class OrderGridInvitation
                 return $collection;
             }
 
-            $statusExpression = new Expression(sprintf(
-                'IFNULL(%s.status, %d)',
-                self::TABLE_ALIAS,
-                Status::NONE
-            ));
-            $dateField = self::TABLE_ALIAS . '.updated_at';
+            // Expose only prefixed columns to avoid ambiguous column names.
+            $invitations = $connection->select()->from(
+                $table,
+                [
+                    self::JOIN_ORDER_ID => 'order_id',
+                    self::FIELD_STATUS => 'status',
+                    self::FIELD_DATE => 'updated_at',
+                ]
+            );
+            $statusExpression = new Expression(self::STATUS_EXPRESSION);
+            $dateField = self::TABLE_ALIAS . '.' . self::FIELD_DATE;
 
             $select->joinLeft(
-                [self::TABLE_ALIAS => $table],
-                self::TABLE_ALIAS . '.order_id = main_table.entity_id',
+                [self::TABLE_ALIAS => $invitations],
+                self::TABLE_ALIAS . '.' . self::JOIN_ORDER_ID . ' = main_table.entity_id',
                 [self::FIELD_STATUS => $statusExpression, self::FIELD_DATE => $dateField]
             );
             $collection->addFilterToMap(self::FIELD_STATUS, $statusExpression);
             $collection->addFilterToMap(self::FIELD_DATE, $dateField);
-            $this->mapSharedColumns($collection, $table);
         } catch (\Exception $e) {
             $this->logger->log($e);
         }
 
         return $collection;
-    }
-
-    /**
-     * Qualify grid columns that also exist in the invitation table.
-     *
-     * Filters such as the purchase date one use bare column names, which are
-     * ambiguous after the join (created_at, updated_at, store_id, status).
-     *
-     * @param \Magento\Framework\Data\Collection\AbstractDb $collection
-     * @param string $table
-     * @return void
-     */
-    protected function mapSharedColumns($collection, $table)
-    {
-        $connection = $collection->getConnection();
-        $from = $collection->getSelect()->getPart(Select::FROM);
-        if (empty($from['main_table']['tableName'])) {
-            return;
-        }
-
-        $gridColumns = array_keys($connection->describeTable($from['main_table']['tableName']));
-        $invitationColumns = array_keys($connection->describeTable($table));
-        foreach (array_intersect($gridColumns, $invitationColumns) as $column) {
-            $collection->addFilterToMap($column, 'main_table.' . $column);
-        }
     }
 }
